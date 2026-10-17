@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block content %}
+    <a class="btn btn-outline-dark mb-3" href="{% url 'store' %}">&#x2190; Back to store</a>
+    <div class="row">
+        <div class="col-md-6">
+            <img class="thumbnail" src="{{ product.display_image_url }}" alt="{{ product.name }}">
+        </div>
+        <div class="col-md-6">
+            <div class="box-element">
+                <h3><strong>{{ product.name }}</strong></h3>
+                {% if product.review_count %}
+                    <p class="text-muted mb-1">&#9733; {{ product.avg_rating|floatformat:1 }} out of 5 &middot; {{ product.review_count }} review{{ product.review_count|pluralize }}</p>
+                {% else %}
+                    <p class="text-muted mb-1">No reviews yet</p>
+                {% endif %}
+                <hr>
+                <h4>${{ product.price }}</h4>
+                <p>{{ product.description|default:"No description yet." }}</p>
+                {% if product.stock %}
+                    <p class="text-muted">{{ product.stock }} in stock</p>
+                    <button data-product="{{ product.id }}" data-action="add"
+                        class="btn btn-outline-secondary add-btn update-cart">Add to Cart</button>
+                {% else %}
+                    <p class="text-danger">Sold out</p>
+                    <button class="btn btn-outline-secondary" disabled>Add to Cart</button>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <h4 class="mt-4">Reviews</h4>
+    <div class="row">
+        <div class="col-md-8">
+            {% for review in reviews %}
+                <div class="box-element mb-2">
+                    <strong>{{ review.user.username }}</strong>
+                    <span class="text-muted">&#9733; {{ review.rating }}/5 &middot; {{ review.created|date:"M j, Y" }}</span>
+                    {% if review.comment %}<p class="mb-0">{{ review.comment|linebreaksbr }}</p>{% endif %}
+                </div>
+            {% empty %}
+                <p class="text-muted">Be the first to review this product once you have bought it.</p>
+            {% endfor %}
+        </div>
+        <div class="col-md-4">
+            {% if can_review %}
+                <form method="post" action="{% url 'review_product' product.pk %}" class="box-element">
+                    {% csrf_token %}
+                    <h6>{% if my_review %}Update your review{% else %}Write a review{% endif %}</h6>
+                    <label for="rating" class="form-label">Rating</label>
+                    <select id="rating" name="rating" class="form-select mb-2" required>
+                        {% for value in "54321" %}
+                            <option value="{{ value }}" {% if my_review and my_review.rating|stringformat:"s" == value %}selected{% endif %}>{{ value }} / 5</option>
+                        {% endfor %}
+                    </select>
+                    <label for="comment" class="form-label">Comment (optional)</label>
+                    <textarea id="comment" name="comment" class="form-control mb-2" rows="3" maxlength="2000">{{ my_review.comment }}</textarea>
+                    <button type="submit" class="btn btn-success">Save review</button>
+                </form>
+            {% elif user.is_authenticated %}
+                <p class="text-muted small">Only customers who bought this product can review it.</p>
+            {% else %}
+                <p class="text-muted small"><a href="{% url 'login' %}">Log in</a> to review products you have bought.</p>
+            {% endif %}
+        </div>
+    </div>
+{% endblock content %}

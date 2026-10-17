@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Environment and secrets
+.env
+
+# Local data and runtime output
+staticfiles/
+db.sqlite3
+logs/
+*.log
+
+# Uploaded files (product images, avatars) when not using S3
+media/

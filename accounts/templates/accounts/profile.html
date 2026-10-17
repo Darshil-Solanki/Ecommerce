@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+    <div class="box-element my-4" style="max-width: 480px; margin-inline: auto;">
+        <h3>Your profile</h3>
+        {% if customer.avatar %}
+            <img src="{{ customer.avatar.url }}" alt="Your picture" width="96" height="96"
+                 class="rounded-circle mb-3" style="object-fit: cover;">
+        {% endif %}
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            {{ form.as_p }}
+            <p class="text-muted small">Pictures are resized and re-saved as JPEG. Location data in the photo is removed.</p>
+            <button class="btn btn-success" type="submit">Save</button>
+        </form>
+        <p class="mt-3 mb-0"><small>Email: {{ request.user.email }}
+            {% if customer.email_verified %}(confirmed){% else %}(not confirmed){% endif %}</small></p>
+    </div>
+{% endblock content %}

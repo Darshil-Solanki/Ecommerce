@@ -1,0 +1,7 @@
+{% extends "admin/change_form.html" %}
+{% block object-tools-items %}
+  {% if original and original.amount_paid %}
+    <li><a href="{% url 'admin:orders_order_refund' original.pk %}">Refund</a></li>
+  {% endif %}
+  {{ block.super }}
+{% endblock %}

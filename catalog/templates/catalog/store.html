@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% load static %}
+{% block content %}
+    <form method="get" class="d-flex gap-2 my-3">
+        <input class="form-control" type="search" name="q" value="{{ query }}" placeholder="Search products">
+        <button class="btn btn-outline-dark" type="submit">Search</button>
+    </form>
+
+    <div class="row">
+        {% for product in products %}
+            <div class="col-lg-4">
+                <img class="thumbnail" src="{{product.display_image_url}}">
+                <div class="box-element product">
+                    <h6><strong>{{product.name}}</strong></h6>
+                    {% if product.review_count %}
+                        <small class="text-muted">&#9733; {{ product.avg_rating|floatformat:1 }} ({{ product.review_count }})</small>
+                    {% endif %}
+                    <hr>
+
+                    <div style="display: flex; gap:1em; justify-content: space-between;">
+                        <div>
+                            {% if product.stock %}
+                                <button data-product="{{product.id}}" data-action="add"
+                                    class="btn btn-outline-secondary add-btn update-cart">Add to Cart</button>
+                            {% else %}
+                                <button class="btn btn-outline-secondary" disabled>Sold out</button>
+                            {% endif %}
+                            <a class="btn btn-outline-success" href="{% url 'product' product.pk %}">View</a>
+                        </div>
+
+                        <h4><strong>${{product.price}}</strong></h4>
+                    </div>
+                </div>
+            </div>
+        {% empty %}
+            <p class="col-12">No products match your search.</p>
+        {% endfor %}
+    </div>
+
+    {% if products.has_other_pages %}
+        <nav class="d-flex justify-content-center gap-2 my-3">
+            {% if products.has_previous %}
+                <a class="btn btn-outline-dark" href="?{% if query %}q={{ query|urlencode }}&{% endif %}page={{ products.previous_page_number }}">&larr; Previous</a>
+            {% endif %}
+            <span class="align-self-center">Page {{ products.number }} of {{ products.paginator.num_pages }}</span>
+            {% if products.has_next %}
+                <a class="btn btn-outline-dark" href="?{% if query %}q={{ query|urlencode }}&{% endif %}page={{ products.next_page_number }}">Next &rarr;</a>
+            {% endif %}
+        </nav>
+    {% endif %}
+{% endblock content %}

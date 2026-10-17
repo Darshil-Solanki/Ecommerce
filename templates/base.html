@@ -8,11 +8,10 @@
     
 	<title>E-Commerce</title>
     
-	<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet"
-	integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
-	<link href="{% static '/css/main.css'  %}" rel="stylesheet" type="text/css">
-	<script type="text/javascript">
-		let user = '{{request.user}}';
+	<link href="{% static 'vendor/bootstrap/bootstrap.min.css' %}" rel="stylesheet">
+	<link href="{% static 'css/main.css' %}" rel="stylesheet" type="text/css">
+	<script type="text/javascript" nonce="{{ csp_nonce }}">
+		let is_authenticated = {{ request.user.is_authenticated|yesno:'true,false' }};
 		const get_token = (name)=>{
 			let cookie_value = null;
 			if (document.cookie && document.cookie !== ''){
@@ -28,17 +27,37 @@
 			return cookie_value
 		}
 		let csrftoken = get_token('csrftoken');
-		let cart = JSON.parse(get_token('cart'));
-		if (cart == undefined){
-			cart = {};
-			document.cookie = 'cart=' + JSON.stringify(cart) + ";domain=;path=/";
-		}
+		let cart = JSON.parse(get_token('cart') || '{}');
 	</script>
 
   </head>
   
   <body>
+    {% csrf_token %}
     {% include "navbar.html" %}
+
+    {% if request.user.is_authenticated and email_unverified %}
+    <div class="container mt-3">
+        <div class="alert alert-warning d-flex justify-content-between align-items-center mb-0" role="alert">
+            <span>Please confirm your email address ({{ request.user.email }}) to check out and write reviews.</span>
+            <form method="post" action="{% url 'resend_verification' %}" class="mb-0">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.path }}">
+                <button class="btn btn-sm btn-outline-dark" type="submit">Resend link</button>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if messages %}
+    <div class="container mt-3">
+        {% for message in messages %}
+            <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}" role="alert">{{ message }}</div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+	<div class="container mt-3" id="page-message" aria-live="polite"></div>
 
 	<div class="container">
 		{% block content %}
@@ -46,11 +65,8 @@
 	</div>
 
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" 
-	integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
-	<script src="https://code.jquery.com/jquery-4.0.0.min.js"
-	integrity="sha256-OaVG6prZf4v69dPg6PhVattBXkcOWQB62pdZ3ORyrao=" crossorigin="anonymous"></script>
-    <script type="text/javascript" src="{% static '/js/cart.js' %}"></script>
+    <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
+    <script type="text/javascript" src="{% static 'js/cart.js' %}"></script>
   </body>
 </html>
 

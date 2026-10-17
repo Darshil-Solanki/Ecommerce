@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+    <a class="btn btn-outline-dark my-3" href="{% url 'order_list' %}">&#x2190; All orders</a>
+    <div class="box-element">
+        <h3>Order #{{ order.pk }}</h3>
+        <p>Placed {{ order.date_ordered|date:"M j, Y" }} &middot; <strong>{{ order.get_status_display }}</strong></p>
+        <table class="table">
+            <tr>
+                <th>Item</th>
+                <th>Price</th>
+                <th>Quantity</th>
+                <th>Total</th>
+            </tr>
+            {% for line in order.lines %}
+                <tr>
+                    <td>{{ line.product.name }}</td>
+                    <td>${{ line.product.price }}</td>
+                    <td>{{ line.quantity }}</td>
+                    <td>${{ line.get_total }}</td>
+                </tr>
+            {% endfor %}
+        </table>
+        {% if order.discount %}
+            <p class="mb-1">Subtotal: ${{ order.get_cart_total }}</p>
+            <p class="mb-1">Discount ({{ order.coupon.code }}): -${{ order.discount }}</p>
+        {% endif %}
+        <h5>Total: ${{ order.payable_total }}</h5>
+        {% if order.status == "pending" %}
+            <form method="post" action="{% url 'cancel_order' order.pk %}" class="mb-3">
+                {% csrf_token %}
+                <p class="mb-2">This order is waiting for payment.</p>
+                <button class="btn btn-outline-danger btn-sm" type="submit">Cancel and return items to my cart</button>
+            </form>
+        {% endif %}
+        {% for refund in order.refunds.all %}
+            {% if refund.status == "succeeded" %}
+                <p class="mb-1 text-success">Refunded ${{ refund.amount }} on {{ refund.created|date:"M j, Y" }}</p>
+            {% endif %}
+        {% endfor %}
+        {% with address=order.shippingaddress_set.first %}
+            {% if address %}
+                <h6 class="mt-3">Shipping to</h6>
+                <p>{{ address.address }}, {{ address.city }}, {{ address.state }} {{ address.zipcode }}</p>
+            {% endif %}
+        {% endwith %}
+    </div>
+{% endblock content %}

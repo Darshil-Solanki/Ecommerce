@@ -1,0 +1,197 @@
+{% extends "admin/base_site.html" %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  /* Chart roles. Surface and text follow the admin theme; the series colour is the data-viz
+     palette's first slot, with its own step for dark surfaces. */
+  .viz {
+    --surface-1: var(--body-bg, #fcfcfb);
+    --text-primary: var(--body-fg, #0b0b0b);
+    --text-secondary: var(--body-quiet-color, #52514e);
+    --hairline: var(--hairline-color, #e2e1dd);
+    --series-1: #2a78d6;
+    color: var(--text-primary);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz { --series-1: #3987e5; }
+  }
+  :root[data-theme="dark"] .viz { --series-1: #3987e5; }
+
+  .viz-ranges { display: flex; gap: 8px; margin: 0 0 16px; }
+  .viz-ranges a { padding: 4px 12px; border: 1px solid var(--hairline); border-radius: 999px;
+    color: var(--text-secondary); text-decoration: none; }
+  .viz-ranges a[aria-current="true"] { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .tile { border: 1px solid var(--hairline); border-radius: 8px; padding: 16px; background: var(--surface-1); }
+  .tile-label { color: var(--text-secondary); font-size: 13px; margin: 0 0 4px; }
+  .tile-value { font-size: 28px; font-weight: 600; margin: 0; }
+  .tile-hero { grid-column: 1 / -1; }
+  .tile-hero .tile-value { font-size: 52px; }
+
+  .panel { border: 1px solid var(--hairline); border-radius: 8px; padding: 16px; background: var(--surface-1); }
+  .viz > .panel, .viz > .panel-grid { margin-bottom: 24px; }
+  .panel h2 { margin: 0 0 12px; font-size: 16px; text-transform: none; background: none; color: var(--text-primary); padding: 0; }
+  .panel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; }
+  .panel table { width: 100%; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  .chart { position: relative; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .chart .grid { stroke: var(--hairline); stroke-width: 1; }
+  .chart .axis-text { fill: var(--text-secondary); font-size: 11px; }
+  .chart .column { fill: var(--series-1); }
+  .chart .hit { fill: transparent; cursor: default; }
+  .chart .hit:hover, .chart .hit:focus { fill: var(--series-1); fill-opacity: 0.08; outline: none; }
+  .tooltip { position: absolute; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+    border: 1px solid var(--hairline); border-radius: 6px; padding: 6px 10px; font-size: 12px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.15); white-space: nowrap; transform: translate(-50%, -100%); }
+  .tooltip[hidden] { display: none; }
+  details.table-view { margin-top: 12px; }
+  details.table-view summary { cursor: pointer; color: var(--text-secondary); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="viz">
+  <nav class="viz-ranges" aria-label="Date range">
+    {% for r in ranges %}
+      <a href="?days={{ r }}" {% if r == days %}aria-current="true"{% endif %}>Last {{ r }} days</a>
+    {% endfor %}
+  </nav>
+
+  <div class="tiles">
+    <div class="tile tile-hero">
+      <p class="tile-label">Net revenue, last {{ days }} days (after refunds)</p>
+      <p class="tile-value">${{ summary.revenue|floatformat:"2g" }}</p>
+    </div>
+    <div class="tile">
+      <p class="tile-label">Paid orders</p>
+      <p class="tile-value">{{ summary.orders }}</p>
+    </div>
+    <div class="tile">
+      <p class="tile-label">Average order value</p>
+      <p class="tile-value">{% if summary.average_order is not None %}${{ summary.average_order|floatformat:"2g" }}{% else %}&ndash;{% endif %}</p>
+    </div>
+    <div class="tile">
+      <p class="tile-label">Refunded ({{ summary.refund_count }})</p>
+      <p class="tile-value">${{ summary.refunded|floatformat:"2g" }}</p>
+    </div>
+  </div>
+
+  <section class="panel">
+    <h2>Revenue per day</h2>
+    <div class="chart" id="revenue-chart">
+      <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img"
+           aria-label="Daily revenue for the last {{ days }} days. A table with the same figures follows.">
+        {% for tick in chart.ticks %}
+          <line class="grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ tick.y }}" y2="{{ tick.y }}"/>
+          <text class="axis-text" x="{{ chart.left|add:'-8' }}" y="{{ tick.y }}" text-anchor="end" dominant-baseline="middle">${{ tick.label }}</text>
+        {% endfor %}
+        {% for bar in chart.bars %}
+          {% if bar.path %}<path class="column" d="{{ bar.path }}"/>{% endif %}
+        {% endfor %}
+        {% for label in chart.x_labels %}
+          <text class="axis-text" x="{{ label.x }}" y="{{ chart.label_y }}" text-anchor="middle">{{ label.text }}</text>
+        {% endfor %}
+        {% for bar in chart.bars %}
+          <rect class="hit" x="{{ bar.band_x }}" y="0" width="{{ bar.band_w }}" height="{{ chart.baseline }}"
+                tabindex="0" data-label="{{ bar.label }}" data-revenue="{{ bar.revenue }}" data-orders="{{ bar.orders }}"
+                data-cx="{{ bar.center }}"/>
+        {% endfor %}
+      </svg>
+      <div class="tooltip" role="status" hidden></div>
+    </div>
+    <details class="table-view">
+      <summary>Table view</summary>
+      <table>
+        <thead><tr><th>Day</th><th class="num">Orders</th><th class="num">Revenue</th></tr></thead>
+        <tbody>
+          {% for bar in chart.bars %}
+            <tr><td>{{ bar.label }}</td><td class="num">{{ bar.orders }}</td><td class="num">${{ bar.revenue }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
+  </section>
+
+  <div class="panel-grid">
+    <section class="panel">
+      <h2>Top products</h2>
+      <table>
+        <thead><tr><th>Product</th><th class="num">Units</th><th class="num">Revenue</th></tr></thead>
+        <tbody>
+          {% for p in summary.top_products %}
+            <tr><td>{{ p.product__name }}</td><td class="num">{{ p.units }}</td><td class="num">${{ p.revenue|floatformat:"2g" }}</td></tr>
+          {% empty %}
+            <tr><td colspan="3">No paid orders in this period.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>Orders by status</h2>
+      <table>
+        <tbody>
+          {% for row in summary.status_counts %}
+            <tr><td>{{ row.status|capfirst }}</td><td class="num">{{ row.count }}</td></tr>
+          {% empty %}
+            <tr><td>No orders yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>Low stock</h2>
+      <table>
+        <tbody>
+          {% for product in summary.low_stock %}
+            <tr><td><a href="{% url 'admin:catalog_product_change' product.pk %}">{{ product.name }}</a></td><td class="num">{{ product.stock }} left</td></tr>
+          {% empty %}
+            <tr><td>Every product is well stocked.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>Most used coupons</h2>
+      <table>
+        <tbody>
+          {% for coupon in summary.coupons %}
+            <tr><td>{{ coupon.code }}</td><td class="num">{{ coupon.used_count }} use{{ coupon.used_count|pluralize }}</td></tr>
+          {% empty %}
+            <tr><td>No coupons used yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </div>
+</div>
+
+<script nonce="{{ csp_nonce }}">
+  // Hover/focus tooltip for the chart. Each column has a full-height hit area wider than the mark.
+  (function () {
+    const chart = document.getElementById("revenue-chart");
+    const tip = chart.querySelector(".tooltip");
+    const svg = chart.querySelector("svg");
+    function show(hit) {
+      const box = svg.getBoundingClientRect();
+      const scale = box.width / svg.viewBox.baseVal.width;
+      tip.textContent = hit.dataset.label + ": $" + hit.dataset.revenue + " from " + hit.dataset.orders +
+        " order" + (hit.dataset.orders === "1" ? "" : "s");
+      tip.style.left = (parseFloat(hit.dataset.cx) * scale) + "px";
+      tip.style.top = "0px";
+      tip.hidden = false;
+    }
+    chart.querySelectorAll(".hit").forEach(function (hit) {
+      hit.addEventListener("pointerenter", function () { show(hit); });
+      hit.addEventListener("focus", function () { show(hit); });
+      hit.addEventListener("pointerleave", function () { tip.hidden = true; });
+      hit.addEventListener("blur", function () { tip.hidden = true; });
+    });
+  })();
+</script>
+{% endblock %}

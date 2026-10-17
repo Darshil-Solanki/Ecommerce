@@ -1,0 +1,11 @@
+[run]
+source = core,ecommerce,accounts,catalog,orders,payments,dashboard
+omit =
+    */migrations/*
+    */tests/*
+    */test_*.py
+    ecommerce/wsgi.py
+    ecommerce/asgi.py
+
+[report]
+show_missing = True

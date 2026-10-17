@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+    <h3 class="my-3">My orders</h3>
+    <div class="box-element">
+        <table class="table">
+            <tr>
+                <th>Order</th>
+                <th>Date</th>
+                <th>Status</th>
+                <th></th>
+            </tr>
+            {% for order in orders %}
+                <tr>
+                    <td>#{{ order.pk }}</td>
+                    <td>{{ order.date_ordered|date:"M j, Y" }}</td>
+                    <td>{{ order.get_status_display }}</td>
+                    <td><a class="btn btn-outline-dark btn-sm" href="{% url 'order_detail' order.pk %}">View</a></td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="4">You have no orders yet.</td></tr>
+            {% endfor %}
+        </table>
+    </div>
+{% endblock content %}

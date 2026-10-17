@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+    <div class="box-element my-4">
+        {% if order.status == "paid" %}
+            <h3>Thank you! Your payment was received.</h3>
+            <p>Order #{{ order.pk }} is confirmed.</p>
+        {% elif order.status == "pending" %}
+            <h3>We are confirming your payment.</h3>
+            <p>Order #{{ order.pk }} will update shortly. Refresh this page in a moment.</p>
+        {% else %}
+            <h3>This order was not completed.</h3>
+            <p>Order #{{ order.pk }} was cancelled. Your payment has not been taken.</p>
+        {% endif %}
+        <a class="btn btn-outline-dark" href="{% url 'store' %}">Continue shopping</a>
+    </div>
+{% endblock content %}

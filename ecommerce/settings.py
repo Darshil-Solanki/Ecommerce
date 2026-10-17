@@ -10,93 +10,194 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import os
+import warnings
+from decimal import Decimal
 from pathlib import Path
+
+import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
+from django.utils.csp import CSP
+from dotenv import load_dotenv
+
+from ecommerce.log_config import LOG_QUEUE
+from ecommerce.storage_config import build_storages
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Local development: read BASE_DIR/.env. Real environment variables take precedence.
+load_dotenv(BASE_DIR / ".env")
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-xlj(wxh$6q0fu9l3+t&flno9asca!ke6i90=7nr=j)-3t6w-_z'
+def env_bool(name, default=False):
+    value = os.environ.get(name, "")
+    if value == "":  # unset or empty: use the default
+        return default
+    return value.lower() in ("1", "true", "yes", "on")
+
+
+def env_list(name, default=""):
+    return [value.strip() for value in os.environ.get(name, default).split(",") if value.strip()]
+
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = env_bool("DJANGO_DEBUG", default=True)
 
-ALLOWED_HOSTS = []
+# SECURITY WARNING: keep the secret key used in production secret!
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured("DJANGO_SECRET_KEY must be set when DJANGO_DEBUG is off.")
+    SECRET_KEY = "dev-only-insecure-key-do-not-use-in-production"
+
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", default="localhost,127.0.0.1")
+CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+if "127.0.0.1" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append("127.0.0.1")
+if DEBUG:
+    # WhiteNoise warns when `collectstatic` has not been run, which is normal in development.
+    warnings.filterwarnings("ignore", message="No directory at", category=UserWarning)
+else:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = "same-origin"
+    # Start small: HSTS is remembered by browsers, so raise it only once HTTPS is known to work.
+    SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_HSTS_SECONDS", "3600"))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool("DJANGO_HSTS_INCLUDE_SUBDOMAINS")
+    SECURE_HSTS_PRELOAD = env_bool("DJANGO_HSTS_PRELOAD")
+    SECURE_SSL_REDIRECT = env_bool("DJANGO_SSL_REDIRECT")
+    SECURE_REDIRECT_EXEMPT = [r"^health/$"]  # probes inside the network use plain http
+    if env_bool("DJANGO_BEHIND_PROXY"):
+        # A TLS-terminating proxy (nginx, a load balancer, Render...) talks plain http to the
+        # app and says the original scheme in this header. Only set it when the proxy always
+        # overwrites the header, or clients could claim https themselves.
+        SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 
 # Application definition
 
 INSTALLED_APPS = [
-    'django.contrib.admin',
-    'django.contrib.auth',
-    'django.contrib.contenttypes',
-    'django.contrib.sessions',
-    'django.contrib.messages',
-    'django.contrib.staticfiles',
-
-    'core'
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "core",
+    "accounts",
+    "catalog",
+    "orders",
+    "payments",
+    "dashboard",
 ]
 
 MIDDLEWARE = [
-    'django.middleware.security.SecurityMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
-    'django.middleware.common.CommonMiddleware',
-    'django.middleware.csrf.CsrfViewMiddleware',
-    'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
-    'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "core.middleware.RequestIDMiddleware",
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
-ROOT_URLCONF = 'ecommerce.urls'
+ROOT_URLCONF = "ecommerce.urls"
 
 TEMPLATES = [
     {
-        'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [BASE_DIR.joinpath('templates')],
-        'APP_DIRS': True,
-        'OPTIONS': {
-            'context_processors': [
-                'django.template.context_processors.request',
-                'django.contrib.auth.context_processors.auth',
-                'django.contrib.messages.context_processors.messages',
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [BASE_DIR.joinpath("templates")],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+                "django.template.context_processors.csp",
+                "core.context_processors.cart",
+                "accounts.context_processors.account",
             ],
         },
     },
 ]
 
-WSGI_APPLICATION = 'ecommerce.wsgi.application'
+WSGI_APPLICATION = "ecommerce.wsgi.application"
 
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
+# DATABASE_URL selects the database, e.g. postgres://user:pass@host:5432/name.
+# Without it, a local SQLite file is used.
+
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    "default": dj_database_url.parse(
+        os.environ.get("DATABASE_URL") or f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
+        conn_max_age=60,
+        conn_health_checks=True,
+    )
 }
 
+if DATABASES["default"]["ENGINE"].endswith("sqlite3"):
+    # Web workers and the Celery worker write to the same file. SQLite has no row locks (so
+    # select_for_update does nothing); BEGIN IMMEDIATE makes every transaction take the single
+    # write lock up front, which serialises stock and refund changes the way the locks would.
+    # WAL lets readers continue during a write; the timeout makes writers wait, not fail.
+    DATABASES["default"].setdefault("OPTIONS", {}).update(
+        {
+            "transaction_mode": "IMMEDIATE",
+            "timeout": 20,
+            "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
+        }
+    )
+
+
+# Cache and sessions
+# REDIS_URL switches the cache (and cached sessions) from per-process memory to Redis,
+# which is shared by every web worker.
+
+REDIS_URL = os.environ.get("REDIS_URL", "")
+# Prefix for every cache key, so projects sharing one Redis server cannot read each other's
+# sessions or rate-limit counters (give each project its own prefix and Redis database number).
+CACHE_KEY_PREFIX = os.environ.get("CACHE_KEY_PREFIX", "ecommerce")
+
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+            "KEY_PREFIX": CACHE_KEY_PREFIX,
+        }
+    }
+    SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "KEY_PREFIX": CACHE_KEY_PREFIX,
+        }
+    }
 
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
 
 AUTH_PASSWORD_VALIDATORS = [
     {
-        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
+        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
     },
     {
-        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
     },
     {
-        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
+        "NAME": "django.contrib.auth.password_validation.CommonPasswordValidator",
     },
     {
-        'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
+        "NAME": "django.contrib.auth.password_validation.NumericPasswordValidator",
     },
 ]
 
@@ -104,9 +205,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/5.2/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = "en-us"
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = "UTC"
 
 USE_I18N = True
 
@@ -116,16 +217,175 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 
-STATICFILES_DIRS = [
-    BASE_DIR.joinpath('static')
-]
+STATICFILES_DIRS = [BASE_DIR.joinpath("static")]
 
-MEDIA_URL = '/images/'
-MEDIA_ROOT = BASE_DIR.joinpath('static', 'images')
+# Uploads (product images, avatars). Local disk by default; set AWS_STORAGE_BUCKET_NAME to use
+# S3 or an S3-compatible service instead. See ecommerce/storage_config.py.
+STORAGES = build_storages(os.environ, debug=DEBUG)
+USE_S3 = STORAGES["default"]["BACKEND"] != "django.core.files.storage.FileSystemStorage"
+
+MEDIA_URL = "/media/"
+MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT") or BASE_DIR / "media")
+
+MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024
+MAX_AVATAR_UPLOAD_BYTES = 2 * 1024 * 1024
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
-DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+
+# Authentication
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "store"
+LOGOUT_REDIRECT_URL = "store"
+PASSWORD_RESET_TIMEOUT = 60 * 60  # seconds a reset link works
+
+# Email verification. Links in emails are built from SITE_URL, because background jobs have no
+# request to take the host from. Registered users must verify before checking out or reviewing
+# unless REQUIRE_VERIFIED_EMAIL is off (it defaults to off in debug, so a fresh clone just works).
+SITE_URL = os.environ.get("SITE_URL", "http://localhost:8000")
+EMAIL_VERIFICATION_MAX_AGE = 3 * 24 * 60 * 60
+REQUIRE_VERIFIED_EMAIL = env_bool("REQUIRE_VERIFIED_EMAIL", not DEBUG)
+
+# Payments
+# With STRIPE_SECRET_KEY set, checkout uses Stripe Checkout. Without it, and with
+# DJANGO_DEBUG on, a local stand-in takes payment instantly (see payments/gateways.py).
+STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
+STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+STRIPE_CURRENCY = os.environ.get("STRIPE_CURRENCY", "usd").lower()
+# Amounts are sent to Stripe as price x 100. That is right for two-decimal currencies only.
+NON_TWO_DECIMAL_CURRENCIES = {
+    "bif", "clp", "djf", "gnf", "jpy", "kmf", "krw", "mga", "pyg", "rwf", "ugx", "vnd", "vuv",
+    "xaf", "xof", "xpf", "bhd", "iqd", "jod", "kwd", "lyd", "omr", "tnd",
+}  # fmt: skip
+if STRIPE_CURRENCY in NON_TWO_DECIMAL_CURRENCIES:
+    raise ImproperlyConfigured(
+        f"STRIPE_CURRENCY={STRIPE_CURRENCY!r} does not use two decimals, which the "
+        "checkout and refund code assumes. Use a two-decimal currency."
+    )
+
+
+# Background tasks
+# With a broker, tasks run in a separate `celery worker`. Without one (local development
+# and tests) they run inline, so the app works with no extra services. Set
+# CELERY_TASK_ALWAYS_EAGER=true to run inline even with a broker, as the test suite needs.
+
+CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", REDIS_URL)
+CELERY_TASK_ALWAYS_EAGER = env_bool("CELERY_TASK_ALWAYS_EAGER", default=not CELERY_BROKER_URL)
+CELERY_TASK_IGNORE_RESULT = True
+# Queue name. Projects that share one broker must not share a queue, or each worker would run
+# the other's tasks (and fail on names it does not know).
+CELERY_TASK_DEFAULT_QUEUE = os.environ.get("CELERY_QUEUE", "celery")
+# Keep our logging setup in the worker. By default Celery replaces the root logger's handlers,
+# which would drop worker log lines (and CRITICAL alert mail, e.g. a failed refund) from the files.
+CELERY_WORKER_HIJACK_ROOT_LOGGER = False
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+# Run by `celery -A ecommerce beat`. Without beat, use
+# `manage.py retry_refunds` from cron instead.
+CELERY_BEAT_SCHEDULE = {
+    "retry-stuck-refunds": {"task": "payments.tasks.retry_pending_refunds", "schedule": 10 * 60},
+    "expire-stale-orders": {"task": "orders.tasks.expire_stale_orders", "schedule": 60 * 60},
+}
+# How many reverse proxies of yours sit in front of the app (0 = none). Needed so rate limits
+# see each visitor's address instead of the proxy's. Do not set it higher than the truth:
+# clients can fake the extra X-Forwarded-For entries.
+TRUSTED_PROXY_COUNT = int(os.environ.get("TRUSTED_PROXY_COUNT", "0"))
+
+# Checkouts older than this are released by the periodic job (Stripe sessions last 24 hours).
+PENDING_ORDER_MAX_AGE_HOURS = int(os.environ.get("PENDING_ORDER_MAX_AGE_HOURS", "26"))
+LOW_STOCK_THRESHOLD = int(os.environ.get("LOW_STOCK_THRESHOLD", "5"))
+
+# Smallest total a coupon may leave payable (Stripe rejects tiny charges).
+MIN_PAYABLE_TOTAL = Decimal(os.environ.get("MIN_PAYABLE_TOTAL", "0.50"))
+
+
+# Email
+# Without EMAIL_HOST, mail is printed to the console instead of being sent.
+
+if os.environ.get("EMAIL_HOST"):
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    EMAIL_HOST = os.environ["EMAIL_HOST"]
+    EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+    EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+    EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+    # Port 587 uses STARTTLS; set EMAIL_USE_SSL=true (and EMAIL_USE_TLS=false) for port 465.
+    EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL")
+    EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", default=not EMAIL_USE_SSL)
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+    EMAIL_HOST = "localhost"
+    EMAIL_PORT = 25
+    EMAIL_HOST_USER = ""
+    EMAIL_HOST_PASSWORD = ""
+    EMAIL_USE_TLS = False
+
+# Critical errors are mailed here (asynchronously) when set.
+ADMIN_EMAIL = os.environ.get("DJANGO_ADMIN_EMAIL", "")
+SERVER_EMAIL = os.environ.get("DJANGO_SERVER_EMAIL", "ecommerce@localhost")  # error mail sender
+# Sender of customer mail (orders, refunds, verification, password reset).
+DEFAULT_FROM_EMAIL = os.environ.get("DJANGO_DEFAULT_FROM_EMAIL", SERVER_EMAIL)
+
+
+# Error tracking
+# Set SENTRY_DSN to report unhandled errors to Sentry. Personal data is not sent.
+
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "")
+if SENTRY_DSN:
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        environment=os.environ.get("SENTRY_ENVIRONMENT", "development" if DEBUG else "production"),
+        traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0")),
+        send_default_pii=False,
+    )
+
+
+# Content Security Policy. Scripts must be from this site or carry the per-request nonce, which
+# is what blocks injected inline scripts. DJANGO_CSP: "enforce" (default), "report" (only log
+# violations in the browser console) or "off".
+_CSP_POLICY = {
+    "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF, CSP.NONCE],
+    "style-src": [CSP.SELF, CSP.UNSAFE_INLINE],  # templates use a few style="" attributes
+    "img-src": [CSP.SELF, "data:", "https:"],  # product images may live on S3 or a CDN
+    "connect-src": [CSP.SELF],
+    "object-src": [CSP.NONE],
+    "base-uri": [CSP.SELF],
+    "frame-ancestors": [CSP.NONE],
+}
+_CSP_MODE = os.environ.get("DJANGO_CSP", "enforce").lower()
+if _CSP_MODE == "enforce":
+    SECURE_CSP = _CSP_POLICY
+elif _CSP_MODE == "report":
+    SECURE_CSP_REPORT_ONLY = _CSP_POLICY
+
+
+# Logging
+# Records are queued and written by a background thread (see ecommerce/log_config.py).
+# The listener is started from core/apps.py.
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "request_id": {"()": "ecommerce.log_config.RequestIdFilter"},
+    },
+    "handlers": {
+        "queue": {
+            "class": "ecommerce.log_config.NonPreparingQueueHandler",
+            "queue": LOG_QUEUE,
+            "filters": ["request_id"],
+        },
+    },
+    "root": {"handlers": ["queue"], "level": "INFO"},
+    "loggers": {
+        "django": {"handlers": ["queue"], "level": "INFO", "propagate": False},
+        "core": {"handlers": ["queue"], "level": "INFO", "propagate": False},
+    },
+}

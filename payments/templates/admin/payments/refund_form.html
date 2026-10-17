@@ -1,0 +1,20 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div id="content-main">
+  <p>
+    Paid <strong>${{ order.amount_paid|default:"0.00" }}</strong>.
+    Still refundable: <strong>${{ remaining }}</strong>.
+  </p>
+  {% if remaining > 0 %}
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <input type="submit" class="default" value="Issue refund">
+      <a href="{% url 'admin:orders_order_change' order.pk %}" class="closelink">Cancel</a>
+    </form>
+  {% else %}
+    <p>There is nothing left to refund on this order.</p>
+    <a href="{% url 'admin:orders_order_change' order.pk %}">Back to the order</a>
+  {% endif %}
+</div>
+{% endblock %}
